@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "Alder.Avalonia.ReportDesignPrototype.Browser": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:50036;http://localhost:50037"
+    }
+  }
+}

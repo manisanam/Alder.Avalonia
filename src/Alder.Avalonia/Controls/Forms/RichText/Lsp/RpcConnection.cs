@@ -10,13 +10,21 @@ namespace Alder.Editor.Lsp;
 /// <summary>Owns the message pumps. The caller retains ownership of both streams.</summary>
 internal sealed class RpcConnection : IAsyncDisposable
 {
-    private readonly Stream input, output;
+    private readonly Stream input,
+        output;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly Channel<byte[]> writes = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
-    private readonly ConcurrentDictionary<long, TaskCompletionSource<ReadOnlyMemory<byte>>> pending = new();
-    private readonly Task reader, writer;
+    private readonly Channel<byte[]> writes = Channel.CreateUnbounded<byte[]>(
+        new() { SingleReader = true }
+    );
+    private readonly ConcurrentDictionary<
+        long,
+        TaskCompletionSource<ReadOnlyMemory<byte>>
+    > pending = new();
+    private readonly Task reader,
+        writer;
     private readonly byte[] readBuffer = new byte[8192];
-    private int cursor, end;
+    private int cursor,
+        end;
     private long sequence;
     private Exception? failure;
     internal event Action<string, ReadOnlyMemory<byte>>? Notification;
@@ -29,11 +37,17 @@ internal sealed class RpcConnection : IAsyncDisposable
         writer = Task.Run(WriteMessages);
     }
 
-    internal async Task<ReadOnlyMemory<byte>> Request(string method, Action<Utf8JsonWriter>? parameters, CancellationToken token)
+    internal async Task<ReadOnlyMemory<byte>> Request(
+        string method,
+        Action<Utf8JsonWriter>? parameters,
+        CancellationToken token
+    )
     {
         token.ThrowIfCancellationRequested();
         var id = Interlocked.Increment(ref sequence);
-        var result = new TaskCompletionSource<ReadOnlyMemory<byte>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = new TaskCompletionSource<ReadOnlyMemory<byte>>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
         pending[id] = result;
         try
         {
@@ -42,21 +56,36 @@ internal sealed class RpcConnection : IAsyncDisposable
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            if (!lifetime.IsCancellationRequested) Notify("$/cancelRequest", w => { w.WriteStartObject(); w.WriteNumber("id", id); w.WriteEndObject(); });
+            if (!lifetime.IsCancellationRequested)
+                Notify("$/cancelRequest", w =>
+                {
+                    w.WriteStartObject();
+                    w.WriteNumber("id", id);
+                    w.WriteEndObject();
+                });
             throw;
         }
-        finally { pending.TryRemove(id, out _); }
+        finally
+        {
+            pending.TryRemove(id, out _);
+        }
     }
 
-    internal void Notify(string method, Action<Utf8JsonWriter>? parameters) => Send(method, parameters, null);
+    internal void Notify(string method, Action<Utf8JsonWriter>? parameters) =>
+        Send(method, parameters, null);
 
     private void Send(string method, Action<Utf8JsonWriter>? parameters, long? id)
     {
         Enqueue(w =>
         {
-            if (id.HasValue) w.WriteNumber("id", id.Value);
+            if (id.HasValue)
+                w.WriteNumber("id", id.Value);
             w.WriteString("method", method);
-            if (parameters is not null) { w.WritePropertyName("params"); parameters(w); }
+            if (parameters is not null)
+            {
+                w.WritePropertyName("params");
+                parameters(w);
+            }
         });
     }
 
@@ -70,22 +99,30 @@ internal sealed class RpcConnection : IAsyncDisposable
             body(json);
             json.WriteEndObject();
         }
-        if (!writes.Writer.TryWrite(buffer.WrittenSpan.ToArray())) throw new IOException("Language server connection closed.", failure);
+        if (!writes.Writer.TryWrite(buffer.WrittenSpan.ToArray()))
+            throw new IOException("Language server connection closed.", failure);
     }
 
     private async Task WriteMessages()
     {
         try
         {
-            await foreach (var frame in writes.Reader.ReadAllAsync(lifetime.Token).ConfigureAwait(false))
+            await foreach (
+                var frame in writes.Reader.ReadAllAsync(lifetime.Token).ConfigureAwait(false)
+            )
             {
-                var header = Encoding.ASCII.GetBytes(FormattableString.Invariant($"Content-Length: {frame.Length}\r\n\r\n"));
+                var header = Encoding.ASCII.GetBytes(
+                    FormattableString.Invariant($"Content-Length: {frame.Length}\r\n\r\n")
+                );
                 await output.WriteAsync(header, lifetime.Token).ConfigureAwait(false);
                 await output.WriteAsync(frame, lifetime.Token).ConfigureAwait(false);
                 await output.FlushAsync(lifetime.Token).ConfigureAwait(false);
             }
         }
-        catch (Exception e) { Stop(e); }
+        catch (Exception e)
+        {
+            Stop(e);
+        }
     }
 
     private async Task ReadMessages()
@@ -98,11 +135,15 @@ internal sealed class RpcConnection : IAsyncDisposable
                 int n = 0;
                 do
                 {
-                    if (n == header.Length) throw new InvalidDataException("LSP header too large.");
+                    if (n == header.Length)
+                        throw new InvalidDataException("LSP header too large.");
                     if (cursor == end)
                     {
-                        end = await input.ReadAsync(readBuffer, lifetime.Token).ConfigureAwait(false);
-                        if (end == 0) throw new EndOfStreamException();
+                        end = await input
+                            .ReadAsync(readBuffer, lifetime.Token)
+                            .ConfigureAwait(false);
+                        if (end == 0)
+                            throw new EndOfStreamException();
                         cursor = 0;
                     }
                     header[n++] = readBuffer[cursor++];
@@ -112,11 +153,16 @@ internal sealed class RpcConnection : IAsyncDisposable
                 int copied = Math.Min(end - cursor, length);
                 readBuffer.AsSpan(cursor, copied).CopyTo(frame);
                 cursor += copied;
-                await input.ReadExactlyAsync(frame.AsMemory(copied), lifetime.Token).ConfigureAwait(false);
+                await input
+                    .ReadExactlyAsync(frame.AsMemory(copied), lifetime.Token)
+                    .ConfigureAwait(false);
                 Dispatch(frame);
             }
         }
-        catch (Exception e) { Stop(e); }
+        catch (Exception e)
+        {
+            Stop(e);
+        }
     }
 
     private static int ContentLength(ReadOnlySpan<byte> header)
@@ -126,9 +172,15 @@ internal sealed class RpcConnection : IAsyncDisposable
         {
             var line = header[slice].Trim((byte)'\r');
             var split = line.IndexOf((byte)':');
-            if (split < 0 || !Ascii.EqualsIgnoreCase(line[..split], "Content-Length"u8)) continue;
+            if (split < 0 || !Ascii.EqualsIgnoreCase(line[..split], "Content-Length"u8))
+                continue;
             var value = line[(split + 1)..].Trim((byte)' ');
-            if (length != -1 || !Utf8Parser.TryParse(value, out length, out int used) || used != value.Length || length is < 1 or > 32 * 1024 * 1024)
+            if (
+                length != -1
+                || !Utf8Parser.TryParse(value, out length, out int used)
+                || used != value.Length
+                || length is < 1 or > 32 * 1024 * 1024
+            )
                 throw new InvalidDataException("Invalid LSP frame length.");
         }
         return length > 0 ? length : throw new InvalidDataException("Missing Content-Length.");
@@ -137,28 +189,49 @@ internal sealed class RpcConnection : IAsyncDisposable
     private void Dispatch(byte[] frame)
     {
         var r = new Utf8JsonReader(frame);
-        if (!r.Read() || r.TokenType != JsonTokenType.StartObject) throw new JsonException();
+        if (!r.Read() || r.TokenType != JsonTokenType.StartObject)
+            throw new JsonException();
         MessageId? id = null;
         string? method = null;
-        ReadOnlyMemory<byte> result = default, args = default, error = default;
+        ReadOnlyMemory<byte> result = default,
+            args = default,
+            error = default;
         while (r.Read() && r.TokenType == JsonTokenType.PropertyName)
         {
-            bool isId = r.ValueTextEquals("id"u8), isMethod = r.ValueTextEquals("method"u8), isResult = r.ValueTextEquals("result"u8);
-            bool isParams = r.ValueTextEquals("params"u8), isError = r.ValueTextEquals("error"u8);
+            bool isId = r.ValueTextEquals("id"u8),
+                isMethod = r.ValueTextEquals("method"u8),
+                isResult = r.ValueTextEquals("result"u8);
+            bool isParams = r.ValueTextEquals("params"u8),
+                isError = r.ValueTextEquals("error"u8);
             r.Read();
             int start = (int)r.TokenStartIndex;
-            if (isId && r.TokenType != JsonTokenType.Null) id = JsonSerializer.Deserialize(ref r, ProtocolJson.Default.MessageId);
-            else if (isMethod) method = r.GetString();
+            if (isId && r.TokenType != JsonTokenType.Null)
+                id = JsonSerializer.Deserialize(ref r, ProtocolJson.Default.MessageId);
+            else if (isMethod)
+                method = r.GetString();
             r.Skip();
             var slice = frame.AsMemory(start, (int)r.BytesConsumed - start);
-            if (isResult) result = slice;
-            if (isParams) args = slice;
-            if (isError) error = slice;
+            if (isResult)
+                result = slice;
+            if (isParams)
+                args = slice;
+            if (isError)
+                error = slice;
         }
-        if (method is null && id is { } response && response is long key && pending.TryRemove(key, out var completion))
+        if (
+            method is null
+            && id is { } response
+            && response.IsT0
+            && response.AsT0 is long key
+            && pending.TryRemove(key, out var completion)
+        )
         {
-            if (!error.IsEmpty) completion.TrySetException(new InvalidOperationException(Encoding.UTF8.GetString(error.Span)));
-            else completion.TrySetResult(result);
+            if (!error.IsEmpty)
+                completion.TrySetException(
+                    new InvalidOperationException(Encoding.UTF8.GetString(error.Span))
+                );
+            else
+                completion.TrySetResult(result);
         }
         else if (method is not null && id is { } request)
         {
@@ -166,10 +239,14 @@ internal sealed class RpcConnection : IAsyncDisposable
             {
                 w.WritePropertyName("id");
                 JsonSerializer.Serialize(w, request, ProtocolJson.Default.MessageId);
-                w.WriteStartObject("error"); w.WriteNumber("code", -32601); w.WriteString("message", "Method not supported"); w.WriteEndObject();
+                w.WriteStartObject("error");
+                w.WriteNumber("code", -32601);
+                w.WriteString("message", "Method not supported");
+                w.WriteEndObject();
             });
         }
-        else if (method is not null) Notification?.Invoke(method, args);
+        else if (method is not null)
+            Notification?.Invoke(method, args);
     }
 
     private void Stop(Exception reason)
@@ -177,13 +254,17 @@ internal sealed class RpcConnection : IAsyncDisposable
         Interlocked.CompareExchange(ref failure, reason, null);
         writes.Writer.TryComplete();
         lifetime.Cancel();
-        foreach (var entry in pending) entry.Value.TrySetException(reason);
+        foreach (var entry in pending)
+            entry.Value.TrySetException(reason);
     }
 
     public async ValueTask DisposeAsync()
     {
         writes.Writer.TryComplete();
-        try { await writer.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+        try
+        {
+            await writer.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
         catch (TimeoutException) { }
         Stop(new ObjectDisposedException(nameof(RpcConnection)));
         await Task.WhenAll(reader, writer).ConfigureAwait(false);
